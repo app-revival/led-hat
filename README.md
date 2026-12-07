@@ -20,4 +20,4 @@ original app. "SPOTLED" is only used to describe compatibility.
 GPL-3.0. See [LICENSE](LICENSE).
 
 Part of [App Revival](https://github.com/app-revival): apps rebuilt for devices their makers left behind.
-Need an app revived, or a feature the original never had? Open an issue to get in touch.
+Need an app revived, or a feature the original never had? [Request it here](https://github.com/app-revival/.github/issues/new?template=request-an-app.yml).
