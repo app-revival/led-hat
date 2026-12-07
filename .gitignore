@@ -1,0 +1,26 @@
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+!.env.template
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.log
+logs/
+.DS_Store
+.idea/
+.vscode/
+*.swp
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+captures/
+.externalNativeBuild/
+.cxx/
