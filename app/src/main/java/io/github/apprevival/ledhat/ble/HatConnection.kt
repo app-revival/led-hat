@@ -20,6 +20,7 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.ParcelUuid
+import android.util.Log
 import io.github.apprevival.ledhat.protocol.Packets
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -49,6 +50,8 @@ class HatConnection(private val context: Context) {
         /** The hat drops data written in 20-byte pieces: a large MTU is required. */
         const val WANTED_MTU = 512
         const val CHUNK = 182
+        private const val TAG = "LedHat"
+        private fun hex(b: ByteArray) = b.take(24).joinToString(" ") { "%02X".format(it) }
     }
 
     class HatException(message: String) : Exception(message)
@@ -179,13 +182,17 @@ class HatConnection(private val context: Context) {
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            Log.d(TAG, "<- " + hex(value))
             notifications.trySend(value)
         }
 
         @Deprecated("Used before Android 13")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT < 33) notifications.trySend(c.value.copyOf())
+            if (Build.VERSION.SDK_INT < 33) {
+                Log.d(TAG, "<- " + hex(c.value))
+                notifications.trySend(c.value.copyOf())
+            }
         }
     }
 
@@ -270,6 +277,7 @@ class HatConnection(private val context: Context) {
         if (e.message?.startsWith("The hat") != true) disconnect()
         throw e
     } catch (e: Exception) {
+        Log.w(TAG, "link dropped", e)
         disconnect()
         throw HatException("Connection lost")
     }
@@ -287,12 +295,14 @@ class HatConnection(private val context: Context) {
         while (notifications.tryReceive().isSuccess) { /* drop stale notifications */ }
         sn = (sn + 1) and 0xFF
         val packet = Packets.setDataObject(payload, sn)
+        Log.i(TAG, "send object 0x%02X%02X, %d bytes".format(payload[4], payload[5], packet.size))
         serial = (serial + 1) and 0xFFFF
 
         write(cmdChar!!, Packets.startSending(serial, Packets.CMD_SET_DATA_OBJECT, packet.size))
         val start = waitFor(0x02)
         if (start[4].toInt() != 0) throw HatException("The hat refused to start (code ${start[4]})")
         val transaction = readU16(start, 2)
+        Log.i(TAG, "start ok, transaction $transaction")
 
         var offset = 0
         var sinceWait = 0
@@ -316,8 +326,10 @@ class HatConnection(private val context: Context) {
             }
         }
 
+        Log.i(TAG, "data written, $offset bytes")
         write(cmdChar!!, Packets.endSending(transaction, Packets.CMD_SET_DATA_OBJECT, packet.size))
         val done = waitFor(0x04)
+        Log.i(TAG, "end result ${done[4]}")
         if (done[4].toInt() != 0) throw HatException("The hat did not accept the data (code ${done[4]})")
     } }
 }

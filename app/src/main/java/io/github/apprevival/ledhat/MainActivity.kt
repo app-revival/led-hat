@@ -25,6 +25,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.Canvas
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.material3.HorizontalDivider
+import io.github.apprevival.ledhat.protocol.HatImage
+import io.github.apprevival.ledhat.protocol.ImageFrames
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -133,6 +143,34 @@ private fun HatScreen(hat: HatConnection) {
         LockService.start(context)
     }
 
+    var image by remember { mutableStateOf<HatImage?>(null) }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                image = ImageFrames.load(context, uri)
+                val n = image!!.frames.size
+                status = if (n == 1) "Image ready" else "Animation ready: $n frames"
+            } catch (e: Exception) {
+                status = "Could not read the image: ${e.message}"
+            }
+        }
+    }
+
+    fun sendImage() {
+        val img = image ?: return
+        scope.launch {
+            try {
+                status = "Sending image..."
+                hat.sendObject(Packets.brightness(brightness.toInt()))
+                hat.sendObject(img.toPayload())
+                status = "Image sent"
+            } catch (e: Exception) {
+                status = "Send failed: ${e.message}"
+            }
+        }
+    }
+
     fun send() {
         val t = text.trim().ifEmpty { return }
         scope.launch {
@@ -152,9 +190,9 @@ private fun HatScreen(hat: HatConnection) {
     val stateText = when {
         locked && connected -> "Locked: connected, nobody else can change the hat"
         locked -> "Locked: reconnecting..."
-        connected -> status
+        connected -> "Connected"
         state == HatConnection.State.CONNECTING -> "Connecting..."
-        else -> if (status.startsWith("Connected")) "Disconnected" else status
+        else -> "Not connected"
     }
     Column(
         Modifier
@@ -165,6 +203,9 @@ private fun HatScreen(hat: HatConnection) {
     ) {
         Text("LED Hat", style = MaterialTheme.typography.headlineMedium)
         Text(stateText)
+        if (status.isNotEmpty() && !status.startsWith("Connected") && status != "Not connected") {
+            Text(status, style = MaterialTheme.typography.bodySmall)
+        }
 
         Button(onClick = {
             val missing = neededPermissions().filter {
@@ -229,5 +270,49 @@ private fun HatScreen(hat: HatConnection) {
 
         Spacer(Modifier.height(8.dp))
         Button(onClick = { send() }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Send to the hat") }
+
+        HorizontalDivider()
+        Text("Image or GIF", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = {
+            pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }) { Text(if (image == null) "Pick an image" else "Pick another image") }
+        image?.let { img ->
+            MatrixPreview(img)
+            Button(onClick = { sendImage() }, enabled = connected, modifier = Modifier.fillMaxWidth()) {
+                Text("Send image to the hat")
+            }
+        }
+    }
+}
+
+
+/** What the hat will show: 32x16 dots, animated when there are several frames. */
+@Composable
+private fun MatrixPreview(img: HatImage) {
+    var index by remember(img) { mutableIntStateOf(0) }
+    LaunchedEffect(img) {
+        while (img.frames.size > 1) {
+            delay(img.frameMs.toLong())
+            index = (index + 1) % img.frames.size
+        }
+    }
+    val frame = img.frames[index.coerceAtMost(img.frames.size - 1)]
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f)
+            .background(Color.Black),
+    ) {
+        val cell = size.width / HatImage.WIDTH
+        val dot = cell * 0.8f
+        for (y in 0 until HatImage.HEIGHT) for (x in 0 until HatImage.WIDTH) {
+            val c = frame[y * HatImage.WIDTH + x]
+            if (c == 0) continue
+            drawRect(
+                Color(0xFF000000.toInt() or c),
+                topLeft = Offset(x * cell + (cell - dot) / 2, y * cell + (cell - dot) / 2),
+                size = Size(dot, dot),
+            )
+        }
     }
 }

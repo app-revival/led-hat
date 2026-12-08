@@ -88,7 +88,8 @@ object Packets {
     fun rgbFrame(width: Int, height: Int, pixels: IntArray): ByteArray {
         val data = ByteArrayOutputStream()
         pixels.forEach { data.write(rgb(it)) }
-        return obj(0x60, u16(width) + u16(height) + byteArrayOf(24), data.toByteArray())
+        // The pixels are part of the frame's content (counted in its length and checksum).
+        return obj(0x60, u16(width) + u16(height) + byteArrayOf(24) + data.toByteArray())
     }
 
     fun animation(frames: List<ByteArray>, frameMs: Int, effect: Int = EFFECT_STILL): ByteArray {
