@@ -1,9 +1,15 @@
-# LED Hat (SPOTLED compatible)
+# LED Matrix (SPOTLED compatible)
 
-An open source Android app for LED hats with a 32x16 matrix that use the SPOTLED app.
+An open source Android app for Bluetooth LED matrix displays, such as LED hats, that use the SPOTLED app.
+Tested on a 32x16 hat; the matrix size is read from the device, so other sizes should work.
 The original app is no longer available on the Play Store and does not install on recent phones.
 
 **Status: work in progress.** Nothing to download yet.
+
+## What it does
+- Scrolling text in red, green, blue or white, with speed and brightness.
+- Images and GIFs, cropped and converted to the size of the display.
+- Display lock: keeps the display connected so nobody nearby can change it.
 
 ## Why
 The hat still works, the app that drives it does not. This project is an independent app that

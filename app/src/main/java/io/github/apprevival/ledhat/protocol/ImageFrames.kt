@@ -5,73 +5,78 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ImageDecoder
 import android.graphics.Movie
 import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Build
 
-/** An image or animation already reduced to the hat's 32x16 matrix. */
-class HatImage(val frames: List<IntArray>, val frameMs: Int) {
+/** Where an image comes from, kept so it can be converted again for another matrix size. */
+class ImageSource(val bytes: ByteArray, val isGif: Boolean)
+
+/** An image or animation already reduced to the device's matrix. */
+class HatImage(
+    val source: ImageSource,
+    val width: Int,
+    val height: Int,
+    val frames: List<IntArray>,
+    val frameMs: Int,
+) {
     fun toPayload(): ByteArray =
-        Packets.animation(frames.map { Packets.rgbFrame(WIDTH, HEIGHT, it) }, frameMs)
+        Packets.animation(frames.map { Packets.rgbFrame(width, height, it) }, frameMs)
 
     companion object {
-        const val WIDTH = 32
-        const val HEIGHT = 16
-        const val MAX_FRAMES = 20 // what the hat reports
+        const val MAX_FRAMES_DEFAULT = 20
     }
 }
 
 object ImageFrames {
 
-    suspend fun load(context: Context, uri: Uri): HatImage {
-        val type = context.contentResolver.getType(uri)
-        if (type == "image/gif") loadGif(context, uri)?.let { return it }
-        return HatImage(listOf(toMatrix(loadStill(context, uri))), 200)
+    fun readUri(context: Context, uri: Uri): ImageSource {
+        val bytes = context.contentResolver.openInputStream(uri).use { it?.readBytes() }
+            ?: throw IllegalArgumentException("Could not open the file")
+        return ImageSource(bytes, context.contentResolver.getType(uri) == "image/gif")
     }
 
-    private fun loadStill(context: Context, uri: Uri): Bitmap =
-        if (Build.VERSION.SDK_INT >= 28) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
-                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-        } else {
-            context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) }
-                ?: throw IllegalArgumentException("Not an image")
-        }
+    fun readAsset(context: Context, path: String): ImageSource =
+        ImageSource(context.assets.open(path).use { it.readBytes() }, path.endsWith(".gif"))
 
-    /** Samples up to 20 frames spread over the whole GIF. */
+    fun convert(src: ImageSource, width: Int, height: Int, maxFrames: Int = HatImage.MAX_FRAMES_DEFAULT): HatImage {
+        if (src.isGif) convertGif(src, width, height, maxFrames)?.let { return it }
+        val bmp = BitmapFactory.decodeByteArray(src.bytes, 0, src.bytes.size)
+            ?: throw IllegalArgumentException("Not an image")
+        val frame = toMatrix(bmp, width, height)
+        bmp.recycle()
+        return HatImage(src, width, height, listOf(frame), 200)
+    }
+
+    /** Samples up to maxFrames frames spread over the whole GIF. */
     @Suppress("DEPRECATION")
-    private fun loadGif(context: Context, uri: Uri): HatImage? {
-        val bytes = context.contentResolver.openInputStream(uri).use { it?.readBytes() } ?: return null
-        val movie = Movie.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    private fun convertGif(src: ImageSource, width: Int, height: Int, maxFrames: Int): HatImage? {
+        val movie = Movie.decodeByteArray(src.bytes, 0, src.bytes.size) ?: return null
         val duration = movie.duration()
         if (duration <= 0 || movie.width() <= 0) return null
-        val count = (duration / 100).coerceIn(1, HatImage.MAX_FRAMES)
+        val count = (duration / 100).coerceIn(1, maxFrames)
         val canvasBmp = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(canvasBmp)
         val frames = (0 until count).map { i ->
             canvas.drawColor(Color.BLACK)
             movie.setTime(i * duration / count)
             movie.draw(canvas, 0f, 0f)
-            toMatrix(canvasBmp)
+            toMatrix(canvasBmp, width, height)
         }
         canvasBmp.recycle()
-        return HatImage(frames, (duration / count).coerceIn(50, 1000))
+        return HatImage(src, width, height, frames, (duration / count).coerceIn(50, 1000))
     }
 
-    /** Center crop to 2:1, scale to 32x16, transparent becomes black (LED off). */
-    fun toMatrix(src: Bitmap): IntArray {
-        val w = HatImage.WIDTH
-        val h = HatImage.HEIGHT
+    /** Center crop to the matrix ratio, scale down, transparent becomes black (LED off). */
+    fun toMatrix(src: Bitmap, w: Int, h: Int): IntArray {
+        val target = w.toFloat() / h
         val srcRatio = src.width.toFloat() / src.height
-        val crop = if (srcRatio > 2f) {
-            val cw = src.height * 2
+        val crop = if (srcRatio > target) {
+            val cw = (src.height * target).toInt()
             Rect((src.width - cw) / 2, 0, (src.width + cw) / 2, src.height)
         } else {
-            val ch = src.width / 2
+            val ch = (src.width / target).toInt()
             Rect(0, (src.height - ch) / 2, src.width, (src.height + ch) / 2)
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

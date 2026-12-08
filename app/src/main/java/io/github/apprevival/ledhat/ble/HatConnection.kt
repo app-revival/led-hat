@@ -74,6 +74,16 @@ class HatConnection(private val context: Context) {
     var receiveBytes = 0
         private set
 
+    /** Matrix size and limits, asked to the device on connect. Defaults match the 32x16 hat. */
+    var columns = 32
+        private set
+    var rows = 16
+        private set
+    var maxFrames = 20
+        private set
+    var maxChars = 80
+        private set
+
     enum class State { DISCONNECTED, CONNECTING, CONNECTED }
 
     private val _state = MutableStateFlow(State.DISCONNECTED)
@@ -211,6 +221,17 @@ class HatConnection(private val context: Context) {
             withTimeout(15_000) { r.await() }
             val block = ask(Packets.SHORT_RECEIVE_BLOCK)
             receiveBytes = readU32(block, 5)
+            val screen = ask(Packets.SHORT_SCREEN)
+            if (screen.size > 10 && screen[4].toInt() == 0) {
+                columns = readU16(screen, 5)
+                rows = readU16(screen, 7)
+            }
+            val caps = ask(Packets.SHORT_CAPABILITIES)
+            if (caps.size > 8 && caps[4].toInt() == 0) {
+                maxFrames = readU16(caps, 5).coerceAtLeast(1)
+                maxChars = readU16(caps, 7).coerceAtLeast(1)
+            }
+            Log.i(TAG, "device ${columns}x$rows, $maxFrames frames, $maxChars chars, block $receiveBytes")
             _state.value = State.CONNECTED
         } catch (e: Exception) {
             disconnect()

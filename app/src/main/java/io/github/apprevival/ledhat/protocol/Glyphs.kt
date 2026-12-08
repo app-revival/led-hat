@@ -6,28 +6,31 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 
-/** Draws 16x16 glyphs with the phone's own font: the hat has no font of its own. */
+/**
+ * Draws square glyphs with the phone's own font: the device has no font of its own.
+ * The side is the short side of the matrix (16 on a 32x16 hat).
+ */
 object Glyphs {
-    private const val SIZE = 16
 
-    fun render(ch: Char): ByteArray {
-        val bmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+    fun render(ch: Char, size: Int): ByteArray {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val paint = Paint().apply {
             typeface = Typeface.DEFAULT_BOLD
-            textSize = 15f
+            textSize = size * 0.94f
             color = Color.WHITE
             isAntiAlias = false
         }
         val s = ch.toString()
         val w = paint.measureText(s)
         val fm = paint.fontMetrics
-        val baseline = (SIZE - (fm.descent - fm.ascent)) / 2 - fm.ascent
-        Canvas(bmp).drawText(s, (SIZE - w) / 2, baseline, paint)
+        val baseline = (size - (fm.descent - fm.ascent)) / 2 - fm.ascent
+        Canvas(bmp).drawText(s, (size - w) / 2, baseline, paint)
 
-        val out = ByteArray(SIZE * 2)
-        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+        val bytesPerRow = (size + 7) / 8
+        val out = ByteArray(bytesPerRow * size)
+        for (y in 0 until size) for (x in 0 until size) {
             if (Color.alpha(bmp.getPixel(x, y)) > 127) {
-                val i = y * 2 + x / 8
+                val i = y * bytesPerRow + x / 8
                 out[i] = (out[i].toInt() or (0x80 shr (x % 8))).toByte()
             }
         }
@@ -35,7 +38,7 @@ object Glyphs {
         return out
     }
 
-    /** One glyph per position, repeated letters included: the hat pairs them by position. */
-    fun wordStockFor(text: String): ByteArray =
-        Packets.wordStock(text.map { Packets.glyph(it, render(it)) })
+    /** One glyph per position, repeated letters included: the device pairs them by position. */
+    fun wordStockFor(text: String, size: Int): ByteArray =
+        Packets.wordStock(text.map { Packets.glyph(it, size, render(it, size)) })
 }

@@ -62,9 +62,9 @@ object Packets {
     fun effect(mode: Int) = obj(0x08, byteArrayOf(mode.toByte()))
     fun brightness(value: Int) = obj(0x0E, byteArrayOf(value.coerceIn(0, 100).toByte()))
 
-    /** One 16x16 glyph (object 0x0D): two bytes per row, most significant bit on the left. */
-    fun glyph(code: Char, bitmap: ByteArray) =
-        obj(0x0D, byteArrayOf(1) + u16(16) + u16(16) + u16(code.code) + byteArrayOf(bitmap.size.toByte()) + bitmap)
+    /** One square glyph (object 0x0D): rows padded to whole bytes, most significant bit on the left. */
+    fun glyph(code: Char, size: Int, bitmap: ByteArray) =
+        obj(0x0D, byteArrayOf(1) + u16(size) + u16(size) + u16(code.code) + byteArrayOf(bitmap.size.toByte()) + bitmap)
 
     fun wordStock(glyphs: List<ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()

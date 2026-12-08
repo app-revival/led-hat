@@ -41,6 +41,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -73,7 +77,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hat = HatHolder.get(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Color(0xFF3DDC84),
+                onPrimary = Color(0xFF00210E),
+                secondary = Color(0xFF3DDC84),
+                background = Color(0xFF0E0E10),
+                surface = Color(0xFF0E0E10),
+            )) {
                 Surface(Modifier.fillMaxSize()) { HatScreen(hat) }
             }
         }
@@ -87,8 +97,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Colors the hat shows well. Mixed tints like orange flip to red or green on its LEDs. */
+/** Colors the LEDs show well. Mixed tints like orange flip to red or green on them. */
 private val SAFE_COLORS = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF)
+
+/** Example images bundled with the app, drawn for this project. */
+private val EXAMPLES = listOf("Heart" to "examples/heart.png", "Bouncing ball" to "examples/ball.gif")
 
 private fun neededPermissions(): Array<String> {
     val list = mutableListOf<String>()
@@ -117,7 +130,7 @@ private fun HatScreen(hat: HatConnection) {
     var brightness by remember { mutableFloatStateOf(100f) }
 
     fun scan() {
-        status = "Looking for the hat..."
+        status = "Looking for the display..."
         hat.startScan { d, name ->
             hat.stopScan()
             device = d
@@ -135,7 +148,7 @@ private fun HatScreen(hat: HatConnection) {
 
     val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val bluetoothOk = result.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }
-        if (bluetoothOk) scan() else status = "Bluetooth permission is needed to find the hat"
+        if (bluetoothOk) scan() else status = "Bluetooth permission is needed to find the display"
     }
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -148,7 +161,7 @@ private fun HatScreen(hat: HatConnection) {
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             try {
-                image = ImageFrames.load(context, uri)
+                image = ImageFrames.convert(ImageFrames.readUri(context, uri), hat.columns, hat.rows, hat.maxFrames)
                 val n = image!!.frames.size
                 status = if (n == 1) "Image ready" else "Animation ready: $n frames"
             } catch (e: Exception) {
@@ -158,10 +171,13 @@ private fun HatScreen(hat: HatConnection) {
     }
 
     fun sendImage() {
-        val img = image ?: return
+        val current = image ?: return
         scope.launch {
             try {
                 status = "Sending image..."
+                // Picked before connecting, or for another size: convert again for this device.
+                val img = if (current.width == hat.columns && current.height == hat.rows) current
+                else ImageFrames.convert(current.source, hat.columns, hat.rows, hat.maxFrames).also { image = it }
                 hat.sendObject(Packets.brightness(brightness.toInt()))
                 hat.sendObject(img.toPayload())
                 status = "Image sent"
@@ -178,7 +194,7 @@ private fun HatScreen(hat: HatConnection) {
                 status = "Sending..."
                 // Brightness only applies to the next content, so it goes first.
                 hat.sendObject(Packets.brightness(brightness.toInt()))
-                hat.sendObject(Glyphs.wordStockFor(t))
+                hat.sendObject(Glyphs.wordStockFor(t, minOf(hat.columns, hat.rows)))
                 hat.sendObject(Packets.text(t, List(t.length) { color }, speed.toInt(), Packets.EFFECT_SCROLL_LEFT))
                 status = "Sent"
             } catch (e: Exception) {
@@ -188,7 +204,7 @@ private fun HatScreen(hat: HatConnection) {
     }
 
     val stateText = when {
-        locked && connected -> "Locked: connected, nobody else can change the hat"
+        locked && connected -> "Locked: connected, nobody else can change it"
         locked -> "Locked: reconnecting..."
         connected -> "Connected"
         state == HatConnection.State.CONNECTING -> "Connecting..."
@@ -201,7 +217,20 @@ private fun HatScreen(hat: HatConnection) {
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("LED Hat", style = MaterialTheme.typography.headlineMedium)
+        var menuOpen by remember { mutableStateOf(false) }
+        var aboutOpen by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("LED Matrix", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { menuOpen = true }) {
+                    Text("\u22EE", style = MaterialTheme.typography.headlineSmall)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("About") }, onClick = { menuOpen = false; aboutOpen = true })
+                }
+            }
+        }
+        if (aboutOpen) AboutDialog { aboutOpen = false }
         Text(stateText)
         if (status.isNotEmpty() && !status.startsWith("Connected") && status != "Not connected") {
             Text(status, style = MaterialTheme.typography.bodySmall)
@@ -212,11 +241,11 @@ private fun HatScreen(hat: HatConnection) {
                 ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
             }
             if (missing.isEmpty()) scan() else askPermissions.launch(missing.toTypedArray())
-        }, enabled = !connected && !locked) { Text(if (device == null) "Find the hat" else "Reconnect") }
+        }, enabled = !connected && !locked) { Text(if (device == null) "Find the display" else "Reconnect") }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Lock the hat")
+                Text("Lock the display")
                 Text(
                     "Stay connected, even with the app closed",
                     style = MaterialTheme.typography.bodySmall,
@@ -244,7 +273,7 @@ private fun HatScreen(hat: HatConnection) {
 
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it.take(160) },
+            onValueChange = { text = it.take(hat.maxChars) },
             label = { Text("Text") },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -269,24 +298,68 @@ private fun HatScreen(hat: HatConnection) {
         Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 0f..100f)
 
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { send() }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Send to the hat") }
+        Button(onClick = { send() }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Send text") }
 
         HorizontalDivider()
         Text("Image or GIF", style = MaterialTheme.typography.titleMedium)
         OutlinedButton(onClick = {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }) { Text(if (image == null) "Pick an image" else "Pick another image") }
+        Text("Or try an example:", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            EXAMPLES.forEach { (label, path) ->
+                OutlinedButton(onClick = {
+                    image = ImageFrames.convert(ImageFrames.readAsset(context, path), hat.columns, hat.rows, hat.maxFrames)
+                    status = ""
+                }) { Text(label) }
+            }
+        }
         image?.let { img ->
             MatrixPreview(img)
             Button(onClick = { sendImage() }, enabled = connected, modifier = Modifier.fillMaxWidth()) {
-                Text("Send image to the hat")
+                Text("Send image")
             }
         }
     }
 }
 
 
-/** What the hat will show: 32x16 dots, animated when there are several frames. */
+/** What the display will show, dot by dot, animated when there are several frames. */
+private const val SOURCE_URL = "https://github.com/app-revival/led-hat"
+
+@Composable
+private fun AboutDialog(onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        title = { Text("LED Matrix $version") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Send text, images and GIFs to Bluetooth LED matrix displays, such as LED hats and badges.")
+                Text("Made as a free replacement for the SPOTLED app, which is no longer available on the Play Store and does not install on recent phones. It works with the displays made for that app.")
+                Text("Tested on a 32x16 display. Other sizes are read from the device and should work.")
+                Text("No account, no ads, no internet access: everything stays between your phone and the display.")
+                Text("Free software under the GNU GPL v3.")
+                Text(
+                    "Source code: $SOURCE_URL",
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(SOURCE_URL)))
+                    },
+                )
+                Text(
+                    "An independent project written from scratch, not affiliated with SPOTLED or the makers of the displays. The name SPOTLED is only used to describe compatibility.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+    )
+}
+
 @Composable
 private fun MatrixPreview(img: HatImage) {
     var index by remember(img) { mutableIntStateOf(0) }
@@ -300,13 +373,13 @@ private fun MatrixPreview(img: HatImage) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .aspectRatio(2f)
+            .aspectRatio(img.width.toFloat() / img.height)
             .background(Color.Black),
     ) {
-        val cell = size.width / HatImage.WIDTH
+        val cell = size.width / img.width
         val dot = cell * 0.8f
-        for (y in 0 until HatImage.HEIGHT) for (x in 0 until HatImage.WIDTH) {
-            val c = frame[y * HatImage.WIDTH + x]
+        for (y in 0 until img.height) for (x in 0 until img.width) {
+            val c = frame[y * img.width + x]
             if (c == 0) continue
             drawRect(
                 Color(0xFF000000.toInt() or c),
