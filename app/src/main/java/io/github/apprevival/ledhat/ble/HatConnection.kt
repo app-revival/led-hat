@@ -1,6 +1,7 @@
 package io.github.apprevival.ledhat.ble
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -12,13 +13,19 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.ParcelUuid
 import io.github.apprevival.ledhat.protocol.Packets
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -48,6 +55,8 @@ class HatConnection(private val context: Context) {
 
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
+    /** Every client we opened: closing only the last one left stray links open. */
+    private val opened = mutableSetOf<BluetoothGatt>()
     private var cmdChar: BluetoothGattCharacteristic? = null
     private var dataChar: BluetoothGattCharacteristic? = null
 
@@ -62,7 +71,33 @@ class HatConnection(private val context: Context) {
     var receiveBytes = 0
         private set
 
-    var onDisconnected: (() -> Unit)? = null
+    enum class State { DISCONNECTED, CONNECTING, CONNECTED }
+
+    private val _state = MutableStateFlow(State.DISCONNECTED)
+    val state: StateFlow<State> = _state
+
+    /**
+     * When the phone's Bluetooth goes off, Android kills the link without telling the GATT
+     * callback (seen on a Pixel: the next write hit a dead object). So we listen ourselves.
+     */
+    private val adapterReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            val st = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (st == BluetoothAdapter.STATE_TURNING_OFF || st == BluetoothAdapter.STATE_OFF) disconnect()
+        }
+    }
+
+    init {
+        ContextCompat.registerReceiver(
+            context, adapterReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    /** The last hat we connected to, used to reconnect without scanning. */
+    var lastDevice: BluetoothDevice? = null
+        private set
 
     // Scan
 
@@ -96,8 +131,11 @@ class HatConnection(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 ready?.completeExceptionally(HatException("Disconnected (status $status)"))
                 g.close()
-                if (gatt == g) gatt = null
-                onDisconnected?.invoke()
+                opened.remove(g)
+                if (gatt == g) {
+                    gatt = null
+                    _state.value = State.DISCONNECTED
+                }
             }
         }
 
@@ -153,21 +191,35 @@ class HatConnection(private val context: Context) {
 
     suspend fun connect(device: BluetoothDevice) {
         disconnect()
+        lastDevice = device
+        _state.value = State.CONNECTING
         val r = CompletableDeferred<Unit>()
         ready = r
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        withTimeout(20_000) { r.await() }
-        val block = ask(Packets.SHORT_RECEIVE_BLOCK)
-        receiveBytes = readU32(block, 5)
+        try {
+            if (adapter?.isEnabled != true) throw HatException("Bluetooth is off")
+            val g = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+                ?: throw HatException("Could not start the connection")
+            gatt = g
+            opened.add(g)
+            withTimeout(15_000) { r.await() }
+            val block = ask(Packets.SHORT_RECEIVE_BLOCK)
+            receiveBytes = readU32(block, 5)
+            _state.value = State.CONNECTED
+        } catch (e: Exception) {
+            disconnect()
+            throw e
+        }
     }
 
     fun disconnect() {
-        gatt?.disconnect()
-        gatt?.close()
         gatt = null
+        opened.toList().forEach {
+            it.disconnect()
+            it.close()
+        }
+        opened.clear()
+        _state.value = State.DISCONNECTED
     }
-
-    val isConnected get() = gatt != null && ready?.isCompleted == true && ready?.isCancelled == false
 
     // Writing
 
@@ -211,15 +263,27 @@ class HatConnection(private val context: Context) {
     private fun readU32(b: ByteArray, i: Int) = (readU16(b, i) shl 16) or readU16(b, i + 2)
 
     /** Short question on FF21; the answer id is the question id + 1. */
-    suspend fun ask(id: Int): ByteArray = sendLock.withLock {
-        while (notifications.tryReceive().isSuccess) { /* drop stale notifications */ }
-        serial = (serial + 1) and 0xFFFF
-        write(cmdChar!!, Packets.shortCmd(id, serial = serial))
-        waitFor(id + 1)
+    /** Any failure while talking means the link can't be trusted: drop it so the lock reconnects. */
+    private inline fun <T> orDrop(block: () -> T): T = try {
+        block()
+    } catch (e: HatException) {
+        if (e.message?.startsWith("The hat") != true) disconnect()
+        throw e
+    } catch (e: Exception) {
+        disconnect()
+        throw HatException("Connection lost")
     }
 
+    suspend fun ask(id: Int): ByteArray = sendLock.withLock { orDrop {
+        while (notifications.tryReceive().isSuccess) { /* drop stale notifications */ }
+        serial = (serial + 1) and 0xFFFF
+        write(cmdChar ?: throw HatException("Not connected"), Packets.shortCmd(id, serial = serial))
+        waitFor(id + 1)
+    } }
+
     /** Sends one object (text, glyphs, frames, brightness) with the Start / data / End sequence. */
-    suspend fun sendObject(payload: ByteArray) = sendLock.withLock {
+    suspend fun sendObject(payload: ByteArray) = sendLock.withLock { orDrop {
+        if (gatt == null) throw HatException("Not connected")
         while (notifications.tryReceive().isSuccess) { /* drop stale notifications */ }
         sn = (sn + 1) and 0xFF
         val packet = Packets.setDataObject(payload, sn)
@@ -255,5 +319,5 @@ class HatConnection(private val context: Context) {
         write(cmdChar!!, Packets.endSending(transaction, Packets.CMD_SET_DATA_OBJECT, packet.size))
         val done = waitFor(0x04)
         if (done[4].toInt() != 0) throw HatException("The hat did not accept the data (code ${done[4]})")
-    }
+    } }
 }
