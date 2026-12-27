@@ -7,7 +7,7 @@ The original app is no longer available on the Play Store and does not install o
 **Status: work in progress.** Nothing to download yet.
 
 ## What it does
-- Scrolling text in red, green, blue or white, with speed and brightness.
+- Scrolling text in red, green, blue, cyan, magenta or white, with speed and brightness.
 - Images and GIFs, cropped and converted to the size of the display.
 - Display lock: keeps the display connected so nobody nearby can change it.
 

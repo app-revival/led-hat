@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App Revival logo: a phone with a restart arrow. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:fillColor="#0E1116"
+        android:pathData="M96,0 H416 A96,96 0 0 1 512,96 V416 A96,96 0 0 1 416,512 H96 A96,96 0 0 1 0,416 V96 A96,96 0 0 1 96,0 Z" />
+    <path
+        android:pathData="M190,76 H322 A34,34 0 0 1 356,110 V402 A34,34 0 0 1 322,436 H190 A34,34 0 0 1 156,402 V110 A34,34 0 0 1 190,76 Z"
+        android:strokeWidth="22"
+        android:strokeColor="#E6EDF3" />
+    <path
+        android:fillColor="#E6EDF3"
+        android:pathData="M231,398 H281 A5,5 0 0 1 281,408 H231 A5,5 0 0 1 231,398 Z" />
+    <path
+        android:pathData="M291,179 A70,70 0 1 1 221,179"
+        android:strokeWidth="22"
+        android:strokeColor="#2DD4BF" />
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M252,161 L231,204 L204,158 Z" />
+</vector>

@@ -181,7 +181,7 @@ private fun HatScreen(hat: HatConnection) {
         }
     }
 
-    // What this session last put on the display, so a color or brightness change can resend it.
+    // What this session last put on the display, so a color, speed or brightness change can resend it.
     var shown by remember { mutableStateOf<Shown?>(null) }
     // One content at a time: a text is three objects and they must not mix with another send.
     val contentLock = remember { Mutex() }
@@ -246,7 +246,7 @@ private fun HatScreen(hat: HatConnection) {
                 return@withLock
             }
             val next = when (old) {
-                is Shown.Message -> old.copy(color = color, brightness = brightness.toInt())
+                is Shown.Message -> old.copy(color = color, speed = speed.toInt(), brightness = brightness.toInt())
                 is Shown.Picture -> old.copy(brightness = brightness.toInt())
             }
             if (next == old) return@withLock
@@ -349,7 +349,12 @@ private fun HatScreen(hat: HatConnection) {
         }
 
         Text("Scroll speed (lower is faster): ${speed.toInt()} ms")
-        Slider(value = speed, onValueChange = { speed = it }, valueRange = 10f..200f)
+        Slider(
+            value = speed,
+            onValueChange = { speed = it },
+            onValueChangeFinished = { refresh.trySend(Unit) },
+            valueRange = 10f..200f,
+        )
 
         Text("Brightness: ${brightness.toInt()}")
         Slider(
@@ -386,8 +391,9 @@ private fun HatScreen(hat: HatConnection) {
 }
 
 
-/** What the display will show, dot by dot, animated when there are several frames. */
 private const val SOURCE_URL = "https://github.com/app-revival/led-hat"
+private const val REVIVAL_URL = "https://github.com/app-revival"
+private const val REQUEST_URL = "https://github.com/app-revival/.github/issues/new?template=request-an-app.yml"
 
 @Composable
 private fun AboutDialog(onClose: () -> Unit) {
@@ -395,12 +401,18 @@ private fun AboutDialog(onClose: () -> Unit) {
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
     }
+    fun open(url: String) {
+        // A phone without a browser must not crash the app.
+        runCatching {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }
+    }
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
         title = { Text("LED Matrix $version") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Send text, images and GIFs to Bluetooth LED matrix displays, such as LED hats and badges.")
                 Text("Made as a free replacement for the SPOTLED app, which is no longer available on the Play Store and does not install on recent phones. It works with the displays made for that app.")
                 Text("Tested on a 32x16 display. Other sizes are read from the device and should work.")
@@ -409,19 +421,39 @@ private fun AboutDialog(onClose: () -> Unit) {
                 Text(
                     "Source code: $SOURCE_URL",
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable {
-                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(SOURCE_URL)))
-                    },
+                    modifier = Modifier.clickable { open(SOURCE_URL) },
                 )
                 Text(
                     "An independent project written from scratch, not affiliated with SPOTLED or the makers of the displays. The name SPOTLED is only used to describe compatibility.",
                     style = MaterialTheme.typography.bodySmall,
+                )
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth().clickable { open(REVIVAL_URL) },
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(R.drawable.app_revival_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Part of App Revival", color = MaterialTheme.colorScheme.primary)
+                        Text("Apps rebuilt for devices their makers left behind.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text(
+                    "Need an app revived? Request it here",
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { open(REQUEST_URL) },
                 )
             }
         },
     )
 }
 
+/** What the display will show, dot by dot, animated when there are several frames. */
 @Composable
 private fun MatrixPreview(img: HatImage) {
     var index by remember(img) { mutableIntStateOf(0) }
