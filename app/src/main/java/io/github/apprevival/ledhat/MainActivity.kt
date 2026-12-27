@@ -69,6 +69,9 @@ import io.github.apprevival.ledhat.ble.LockService
 import io.github.apprevival.ledhat.protocol.Glyphs
 import io.github.apprevival.ledhat.protocol.Packets
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.channels.Channel
 
 class MainActivity : ComponentActivity() {
     private lateinit var hat: HatConnection
@@ -99,6 +102,14 @@ class MainActivity : ComponentActivity() {
 
 /** Colors the LEDs show well. Mixed tints like orange flip to red or green on them. */
 private val SAFE_COLORS = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
+
+/** Content on the display, with the settings it was sent with. */
+private sealed interface Shown {
+    val brightness: Int
+
+    data class Message(val text: String, val color: Int, val speed: Int, override val brightness: Int) : Shown
+    data class Picture(val image: HatImage, override val brightness: Int) : Shown
+}
 
 /** Example images bundled with the app, drawn for this project. */
 private val EXAMPLES = listOf("Heart" to "examples/heart.png", "Bouncing ball" to "examples/ball.gif")
@@ -170,19 +181,41 @@ private fun HatScreen(hat: HatConnection) {
         }
     }
 
+    // What this session last put on the display, so a color or brightness change can resend it.
+    var shown by remember { mutableStateOf<Shown?>(null) }
+    // One content at a time: a text is three objects and they must not mix with another send.
+    val contentLock = remember { Mutex() }
+    // Conflated: many quick changes become one resend, with the latest values.
+    val refresh = remember { Channel<Unit>(Channel.CONFLATED) }
+
+    /** Brightness only applies to the next content, so it always goes first. */
+    suspend fun put(next: Shown) {
+        hat.sendObject(Packets.brightness(next.brightness))
+        when (next) {
+            is Shown.Message -> {
+                val t = next.text
+                hat.sendObject(Glyphs.wordStockFor(t, minOf(hat.columns, hat.rows)))
+                hat.sendObject(Packets.text(t, List(t.length) { next.color }, next.speed, Packets.EFFECT_SCROLL_LEFT))
+            }
+            is Shown.Picture -> hat.sendObject(next.image.toPayload())
+        }
+        shown = next
+    }
+
     fun sendImage() {
         val current = image ?: return
         scope.launch {
-            try {
-                status = "Sending image..."
-                // Picked before connecting, or for another size: convert again for this device.
-                val img = if (current.width == hat.columns && current.height == hat.rows) current
-                else ImageFrames.convert(current.source, hat.columns, hat.rows, hat.maxFrames).also { image = it }
-                hat.sendObject(Packets.brightness(brightness.toInt()))
-                hat.sendObject(img.toPayload())
-                status = "Image sent"
-            } catch (e: Exception) {
-                status = "Send failed: ${e.message}"
+            contentLock.withLock {
+                try {
+                    status = "Sending image..."
+                    // Picked before connecting, or for another size: convert again for this device.
+                    val img = if (current.width == hat.columns && current.height == hat.rows) current
+                    else ImageFrames.convert(current.source, hat.columns, hat.rows, hat.maxFrames).also { image = it }
+                    put(Shown.Picture(img, brightness.toInt()))
+                    status = "Image sent"
+                } catch (e: Exception) {
+                    status = "Send failed: ${e.message}"
+                }
             }
         }
     }
@@ -190,15 +223,39 @@ private fun HatScreen(hat: HatConnection) {
     fun send() {
         val t = text.trim().ifEmpty { return }
         scope.launch {
+            contentLock.withLock {
+                try {
+                    status = "Sending..."
+                    put(Shown.Message(t, color, speed.toInt(), brightness.toInt()))
+                    status = "Sent"
+                } catch (e: Exception) {
+                    status = "Send failed: ${e.message}"
+                }
+            }
+        }
+    }
+
+    // Resends what is on the display, never the text being typed.
+    // A running send is never cancelled: that would drop the connection.
+    LaunchedEffect(Unit) {
+        for (request in refresh) contentLock.withLock {
+            if (hat.state.value != HatConnection.State.CONNECTED) return@withLock
+            val old = shown
+            if (old == null) {
+                status = "Applies to the next text or image you send"
+                return@withLock
+            }
+            val next = when (old) {
+                is Shown.Message -> old.copy(color = color, brightness = brightness.toInt())
+                is Shown.Picture -> old.copy(brightness = brightness.toInt())
+            }
+            if (next == old) return@withLock
             try {
-                status = "Sending..."
-                // Brightness only applies to the next content, so it goes first.
-                hat.sendObject(Packets.brightness(brightness.toInt()))
-                hat.sendObject(Glyphs.wordStockFor(t, minOf(hat.columns, hat.rows)))
-                hat.sendObject(Packets.text(t, List(t.length) { color }, speed.toInt(), Packets.EFFECT_SCROLL_LEFT))
-                status = "Sent"
+                status = "Updating..."
+                put(next)
+                status = "Updated"
             } catch (e: Exception) {
-                status = "Send failed: ${e.message}"
+                status = "Update failed: ${e.message}"
             }
         }
     }
@@ -286,7 +343,7 @@ private fun HatScreen(hat: HatConnection) {
                         .size(40.dp)
                         .background(Color(0xFF000000.toInt() or c), CircleShape)
                         .border(if (selected) 3.dp else 1.dp, if (selected) Color.White else Color.Gray, CircleShape)
-                        .clickable { color = c }
+                        .clickable { color = c; refresh.trySend(Unit) }
                 )
             }
         }
@@ -295,7 +352,12 @@ private fun HatScreen(hat: HatConnection) {
         Slider(value = speed, onValueChange = { speed = it }, valueRange = 10f..200f)
 
         Text("Brightness: ${brightness.toInt()}")
-        Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 0f..100f)
+        Slider(
+            value = brightness,
+            onValueChange = { brightness = it },
+            onValueChangeFinished = { refresh.trySend(Unit) },
+            valueRange = 0f..100f,
+        )
 
         Spacer(Modifier.height(8.dp))
         Button(onClick = { send() }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Send text") }
