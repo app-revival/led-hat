@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Colors the LEDs show well. Mixed tints like orange flip to red or green on them. */
-private val SAFE_COLORS = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF)
+private val SAFE_COLORS = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
 
 /** Example images bundled with the app, drawn for this project. */
 private val EXAMPLES = listOf("Heart" to "examples/heart.png", "Bouncing ball" to "examples/ball.gif")
