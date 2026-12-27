@@ -17,6 +17,7 @@ talks to the hat over Bluetooth, written from scratch.
 
 ## Android only
 Releases will be published as APK files in this repository.
+New to installing an APK? Follow the [step by step guide with screenshots](docs/install.md).
 
 ## Disclaimer
 This is an independent project, not affiliated with or endorsed by the maker of the hat or of the
