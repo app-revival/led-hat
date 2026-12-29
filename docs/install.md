@@ -35,6 +35,8 @@ You have two choices:
 - **Scan app**: sends the app to Google for a check, then lets you install it if nothing is found.
 - **More details**, then **Install without scanning**: installs it right away.
 
+<img src="images/install-5-without-scanning.png" width="300" alt="The same message after tapping More details. Install without scanning is highlighted, above the Scan app button.">
+
 If Play Protect says the app is **harmful**, stop and
 [open an issue](https://github.com/app-revival/led-hat/issues).
 
