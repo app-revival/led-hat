@@ -17,7 +17,7 @@ It works on recent Android phones.
 - Display lock: keeps the display connected so nobody nearby can change it.
 
 ## Why
-The hat still works, the app that drives it does not. This project is an independent app that
+The hat still works, but its app is old and hard to install on a recent phone. This project is an independent app that
 talks to the hat over Bluetooth, written from scratch.
 
 ## Android only
