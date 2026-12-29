@@ -32,7 +32,7 @@ Play Protect shows this for apps it has not seen before. It does not mean it fou
 <img src="images/install-4-play-protect.png" width="300" alt="Google Play Protect: App scan recommended. More details and Scan app are highlighted.">
 
 You have two choices:
-- **Scan app**: sends the app to Google for a check, then lets you install it if nothing is found.
+- **Scan app**: sends the app to Google for a check, then lets you install it if nothing is found. It can take a while.
 - **More details**, then **Install without scanning**: installs it right away.
 
 <img src="images/install-5-without-scanning.png" width="300" alt="The same message after tapping More details. Install without scanning is highlighted, above the Scan app button.">
