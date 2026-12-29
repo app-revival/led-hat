@@ -91,7 +91,7 @@ class HatConnection(private val context: Context) {
 
     /**
      * When the phone's Bluetooth goes off, Android kills the link without telling the GATT
-     * callback (seen on a Pixel: the next write hit a dead object). So we listen ourselves.
+     * callback (seen on a real phone: the next write hit a dead object). So we listen ourselves.
      */
     private val adapterReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
