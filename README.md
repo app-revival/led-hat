@@ -4,7 +4,12 @@ An open source Android app for Bluetooth LED matrix displays, such as LED hats, 
 Tested on a 32x16 hat; the matrix size is read from the device, so other sizes should work.
 The original app is no longer available on the Play Store and does not install on recent phones.
 
-**Status: work in progress.** Nothing to download yet.
+**[Download the latest version](https://github.com/app-revival/led-hat/releases/latest)** (Android 8 or later)
+
+<p>
+  <img src="docs/images/hat.jpg" alt="LED hat scrolling the word HELLO in magenta" height="420">
+  <img src="docs/images/app.png" alt="LED Matrix app connected to the hat" height="420">
+</p>
 
 ## What it does
 - Scrolling text in red, green, blue, cyan, magenta or white, with speed and brightness.
@@ -16,7 +21,7 @@ The hat still works, the app that drives it does not. This project is an indepen
 talks to the hat over Bluetooth, written from scratch.
 
 ## Android only
-Releases will be published as APK files in this repository.
+The app is an APK file on the [Releases page](https://github.com/app-revival/led-hat/releases).
 New to installing an APK? Follow the [step by step guide with screenshots](docs/install.md).
 
 ## Disclaimer
