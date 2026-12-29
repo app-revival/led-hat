@@ -2,7 +2,7 @@
 
 An open source Android app for Bluetooth LED matrix displays, such as LED hats, that use the SPOTLED app.
 Tested on a 32x16 hat; the matrix size is read from the device, so other sizes should work.
-The original app is no longer available on the Play Store and does not install on recent phones.
+It works on recent Android phones.
 
 **[Download the latest version](https://github.com/app-revival/led-hat/releases/latest)** (Android 8 or later)
 

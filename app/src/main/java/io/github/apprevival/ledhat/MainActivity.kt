@@ -415,7 +415,7 @@ private fun AboutDialog(onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Send text, images and GIFs to Bluetooth LED matrix displays, such as LED hats and badges.")
-                Text("Made as a free replacement for the SPOTLED app, which is no longer available on the Play Store and does not install on recent phones. It works with the displays made for that app.")
+                Text("A free alternative to the SPOTLED app that works on recent Android phones, for the displays made for that app.")
                 Text("Tested on a 32x16 display. Other sizes are read from the device and should work.")
                 Text("No account, no ads, no internet access: everything stays between your phone and the display.")
                 Text(
