@@ -392,6 +392,7 @@ private fun HatScreen(hat: HatConnection) {
 
 
 private const val SOURCE_URL = "https://github.com/app-revival/led-hat"
+private const val RELEASES_URL = "$SOURCE_URL/releases"
 private const val REVIVAL_URL = "https://github.com/app-revival"
 private const val REQUEST_URL = "https://github.com/app-revival/.github/issues/new?template=request-an-app.yml"
 
@@ -417,6 +418,11 @@ private fun AboutDialog(onClose: () -> Unit) {
                 Text("Made as a free replacement for the SPOTLED app, which is no longer available on the Play Store and does not install on recent phones. It works with the displays made for that app.")
                 Text("Tested on a 32x16 display. Other sizes are read from the device and should work.")
                 Text("No account, no ads, no internet access: everything stays between your phone and the display.")
+                Text(
+                    "Check for updates (opens the browser)",
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { open(RELEASES_URL) },
+                )
                 Text("Free software under the GNU GPL v3.")
                 Text(
                     "Source code: $SOURCE_URL",
